@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Emotion-Based Music Recommendation</title>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+<div class="app-container">
+
+<header class="header">
+    <h1>🎧 Emotion-Based Music Recommendation</h1>
+    <p>Select Input Mode</p>
+</header>
+
+<!-- MODE SELECTION -->
+<div id="modeSelection" class="card" style="text-align:center;">
+    <h2>Choose Input Method</h2>
+
+    <button onclick="startCamera()">🎥 Camera</button>
+    <button onclick="startVoice()">🎤 Live Voice</button>
+</div>
+
+<!-- MAIN CONTENT -->
+<main id="mainContent" class="content" style="display:none;">
+
+    <!-- CAMERA -->
+    <section class="card video-card" id="cameraSection" style="display:none;">
+        <h2>Live Camera</h2>
+        <img id="videoFeed" src="">
+        <div class="emotion-badge" id="emotionText">Detecting...</div>
+    </section>
+
+    <!-- SONGS -->
+    <section class="card songs-card">
+        <h2>🎶 Recommended Songs</h2>
+
+        <!-- SORT -->
+        <div style="margin-bottom: 10px;">
+            <label>Sort by Year:</label>
+            <select id="sortSelect" onchange="sortSongs()">
+                <option value="default">Default</option>
+                <option value="desc">Newest → Oldest</option>
+                <option value="asc">Oldest → Newest</option>
+            </select>
+        </div>
+
+        <!-- SONG LIST -->
+        <div id="songList" class="song-list">
+            <div class="song-card placeholder">
+                Waiting for input...
+            </div>
+        </div>
+
+    </section>
+
+</main>
+
+</div>
+
+<script>
+
+let currentSongs = [];
+
+/* ================= CAMERA ================= */
+function startCamera() {
+    document.getElementById("modeSelection").style.display = "none";
+    document.getElementById("mainContent").style.display = "grid";
+
+    document.getElementById("cameraSection").style.display = "block";
+
+    document.getElementById("videoFeed").src = "/video_feed";
+
+    document.getElementById("emotionText").innerText = "Detecting emotion...";
+
+    window.cameraInterval = setInterval(fetchStatus, 1000);
+}
+
+function fetchStatus() {
+    fetch("/status")
+    .then(res => res.json())
+    .then(data => {
+
+        // 🔥 FIX: WAIT until songs are ready
+        if (!data.detecting && data.songs && data.songs.length > 0) {
+
+            currentSongs = data.songs;
+            renderSongs(currentSongs);
+
+            document.getElementById("emotionText").innerText =
+                "Final Emotion: " + data.emotion;
+
+            clearInterval(window.cameraInterval);
+        } 
+        else {
+            document.getElementById("emotionText").innerText =
+                "Detecting emotion...";
+        }
+    })
+    .catch(err => console.error(err));
+}
+
+/* ================= LIVE VOICE ================= */
+function startVoice() {
+    document.getElementById("modeSelection").style.display = "none";
+    document.getElementById("mainContent").style.display = "grid";
+
+    const status = document.createElement("div");
+    status.innerText = "🎤 Listening...";
+    status.style.color = "#00ffc6";
+    status.style.marginBottom = "10px";
+
+    document.querySelector(".songs-card").prepend(status);
+
+    const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+
+    recognition.lang = "en-IN";
+    recognition.start();
+
+    recognition.onresult = function(event) {
+        const text = event.results[0][0].transcript;
+
+        status.innerText = "You said: " + text;
+
+        processVoice(text);
+    };
+
+    recognition.onerror = function() {
+        status.innerText = "❌ Mic error";
+    };
+}
+
+function processVoice(text) {
+    fetch("/voice_input", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text})
+    })
+    .then(res => res.json())
+    .then(data => handleVoiceResult(data));
+}
+
+/* ================= RESULT ================= */
+function handleVoiceResult(data) {
+
+    if (data.type === "emotion") {
+        currentSongs = data.songs;
+        renderSongs(currentSongs);
+
+        document.getElementById("emotionText").innerText =
+            "Detected Emotion: " + data.emotion;
+    } else {
+        document.getElementById("songList").innerHTML = `
+            <div class="song-card">
+                <div class="song-title">${data.query}</div>
+                <a href="${data.link}" target="_blank" class="yt-btn">
+                    ▶ Play on YouTube
+                </a>
+            </div>`;
+    }
+}
+
+/* ================= RENDER ================= */
+function renderSongs(songs) {
+    const list = document.getElementById("songList");
+    list.innerHTML = "";
+
+    if (!songs || songs.length === 0) return; // 🔥 FIX
+
+    songs.forEach(s => {
+        list.innerHTML += `
+        <div class="song-card">
+            <div class="song-title">${s.song_name}</div>
+            <div class="song-meta">${s.artist_name} • ${s.release_year}</div>
+            <a href="${s.youtube_link}" target="_blank" class="yt-btn">
+                ▶ Play on YouTube
+            </a>
+        </div>`;
+    });
+}
+
+/* ================= SORT ================= */
+function sortSongs() {
+    let sorted = [...currentSongs];
+    const val = document.getElementById("sortSelect").value;
+
+    if (val === "asc")
+        sorted.sort((a,b)=>a.release_year-b.release_year);
+    else if (val === "desc")
+        sorted.sort((a,b)=>b.release_year-a.release_year);
+
+    renderSongs(sorted);
+}
+
+</script>
+
+</body>
+</html>
+
